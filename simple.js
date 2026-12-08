@@ -138,7 +138,7 @@
     try { await prepare(); } catch (e) { toast(A.errText(e), true); }
     var lk = await A.lookups(true), admin = state.profile.role === 'admin', sub = {};
     lk.subjects.forEach(function (x) { sub[x.id] = x; });
-    var exams = must(await db.from('exams').select('id,name,exam_type,status').order('created_at')).filter(function (e) { return e.status !== 'published'; });
+    var exams = must(await db.from('exams').select('*').order('created_at')).filter(function (e) { return e.status !== 'published'; });
     var mine = admin ? null : must(await db.from('teacher_assignments').select('class_id,subject_id'));
     var classes = lk.classes.filter(function (c) { return admin || mine.some(function (a) { return a.class_id === c.id; }); }).sort(function (a, b) { return a.level - b.level; });
     if (!exams.length || !classes.length) { el.innerHTML = '<div class="empty">No exam or class available yet.</div>'; return; }
@@ -176,22 +176,23 @@
           ess = must(await db.from('exam_subjects').select('*').eq('exam_id', ex.id).eq('class_id', cid).in('subject_id', ids));
           if (!ess.length) { box.innerHTML = '<div class="empty">Marks setup for this subject is not ready. Please try again.</div>'; return; }
         }
+        var reent = !admin && !!ex.teacher_reentry, lockd = function (m) { return !admin && m && (m.is_absent || m.theory != null || m.practical != null || m.internal != null) && !(reent && m.status !== 'submitted'); }, fresh = function (m) { return reent && m && m.status !== 'submitted'; };
         var es0 = ess[0], sid = st.map(function (x) { return x.id; }), so = {}, mk = {};
         if (isOpt && sid.length) must(await db.from('student_optionals').select('student_id,subject_id').eq('slot', slot).in('student_id', sid)).forEach(function (r) { so[r.student_id] = r.subject_id; });
         if (sid.length) must(await db.from('marks').select('*').eq('exam_id', ex.id).in('subject_id', ids).in('student_id', sid)).forEach(function (r) { mk[r.student_id] = r; });
         var sy = {}; try { var sr0 = await db.from('exam_symbols').select('student_id,symbol_no').eq('exam_id', ex.id); (sr0.data || []).forEach(function (r) { sy[r.student_id] = r.symbol_no; }); } catch (e) {}
         var P = [['theory', 'TH', +es0.theory_marks], ['practical', 'PR', +es0.practical_marks], ['internal', 'IN', +es0.internal_marks]].filter(function (p) { return p[2] > 0; }), full = P.reduce(function (a, p) { return a + p[2]; }, 0);
         var title = isOpt ? 'Optional ' + (slot === 1 ? 'I' : 'II') : A.nm(sub[v]);
-        box.innerHTML = '<div class="card"><h3 style="margin:0">' + esc(title) + '</h3><div class="muted sm">' + P.map(function (p) { return p[1] + ' ' + p[2]; }).join(' + ') + ' = <b>' + full + '</b> marks &nbsp;·&nbsp; <b>' + es0.credit_hours + '</b> credit hours</div>' + (admin ? '' : '<div class="note" style="margin:8px 0 0">Saved marks are locked. Only the admin can change them.</div>') +
+        box.innerHTML = '<div class="card"><h3 style="margin:0">' + esc(title) + '</h3><div class="muted sm">' + P.map(function (p) { return p[1] + ' ' + p[2]; }).join(' + ') + ' = <b>' + full + '</b> marks &nbsp;·&nbsp; <b>' + es0.credit_hours + '</b> credit hours</div>' + (admin ? '' : reent ? '<div class="note" style="margin:8px 0 0">Enter the new marks and save. Old sample marks are replaced. After saving, they are locked.</div>' : '<div class="note" style="margin:8px 0 0">Saved marks are locked. Only the admin can change them.</div>') +
           '</div>' +
-          (st.length ? st.map(function (s) { var m = mk[s.id] || {};
+          (st.length ? st.map(function (s) { var m0 = mk[s.id] || {}, m = fresh(m0) ? {} : m0;
             return '<div class="mk" data-id="' + s.id + '"><div class="nm"><h4>' + (s.roll_no ? s.roll_no + '. ' : '') + esc(s.full_name) + '</h4>' + (sy[s.id] ? '<div class="muted sm">Symbol no: <b>' + esc(sy[s.id]) + '</b></div>' : '') +
               (isOpt ? '<select class="mini-sel" data-so="' + s.id + '"><option value="">— choose subject —</option>' + opts(ids, function (i) { return '<option value="' + i + '"' + (so[s.id] === i ? ' selected' : '') + '>' + esc(A.nm(sub[i])) + '</option>'; }) + '</select>' : '') +
-              '</div><div class="in">' + opts(P, function (p) { return '<label class="mf"><small>' + p[1] + ' · ' + p[2] + '</small><input type="number" inputmode="decimal" step="0.25" min="0" max="' + p[2] + '" data-k="' + p[0] + '" value="' + (m[p[0]] == null ? '' : m[p[0]]) + '"' + (!admin && m[p[0]] != null ? ' disabled' : '') + '></label>'; }) + '<label class="ab"><input type="checkbox" data-ab' + (m.is_absent ? ' checked' : '') + (!admin && m.is_absent ? ' disabled' : '') + '><span>Absent</span></label></div></div>'; }).join('') + '<button class="btn primary" id="sv" style="margin-top:12px;width:100%">Save marks</button>' : '<div class="empty">No students in this class.</div>');
+              '</div><div class="in">' + opts(P, function (p) { return '<label class="mf"><small>' + p[1] + ' · ' + p[2] + '</small><input type="number" inputmode="decimal" step="0.25" min="0" max="' + p[2] + '" data-k="' + p[0] + '" value="' + (m[p[0]] == null ? '' : m[p[0]]) + '"' + (lockd(m0) && m[p[0]] != null ? ' disabled' : '') + '></label>'; }) + '<label class="ab"><input type="checkbox" data-ab' + (m.is_absent ? ' checked' : '') + (lockd(m0) && m.is_absent ? ' disabled' : '') + '><span>Absent</span></label></div></div>'; }).join('') + '<button class="btn primary" id="sv" style="margin-top:12px;width:100%">Save marks</button>' : '<div class="empty">No students in this class.</div>');
         box.querySelectorAll('select[data-so]').forEach(function (x) { x.onchange = async function () { try { var s = x.getAttribute('data-so'); if (!x.value) must(await db.from('student_optionals').delete().eq('student_id', s).eq('slot', slot)); else must(await db.from('student_optionals').upsert({ student_id: s, slot: slot, subject_id: x.value }, { onConflict: 'student_id,slot' })); toast('✓ Subject saved'); } catch (e) { toast(A.errText(e), true); } }; });
         if ($('#sv', box)) $('#sv', box).onclick = async function () {
           var rows = [], bad = 0, dels = [];
-          box.querySelectorAll('.mk').forEach(function (r) { r.classList.remove('bad'); var stid = r.getAttribute('data-id'); if (!admin && mk[stid] && (mk[stid].is_absent || mk[stid].theory != null || mk[stid].practical != null || mk[stid].internal != null)) return; var ab = r.querySelector('[data-ab]').checked, subj = v, any = ab, row = { exam_id: ex.id, student_id: stid, is_absent: ab, status: admin ? 'approved' : 'submitted' };
+          box.querySelectorAll('.mk').forEach(function (r) { r.classList.remove('bad'); var stid = r.getAttribute('data-id'); if (lockd(mk[stid])) return; var ab = r.querySelector('[data-ab]').checked, subj = v, any = ab, row = { exam_id: ex.id, student_id: stid, is_absent: ab, status: admin ? 'approved' : 'submitted' };
             if (isOpt) subj = r.querySelector('[data-so]').value;
             P.forEach(function (p) { var x = r.querySelector('[data-k="' + p[0] + '"]').value; if (x !== '') { any = true; if (+x < 0 || +x > p[2]) { bad++; r.classList.add('bad'); } row[p[0]] = +x; } else row[p[0]] = null; });
             if (!any) return; if (!subj) { bad++; r.classList.add('bad'); return; }
