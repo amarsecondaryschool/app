@@ -91,7 +91,7 @@
     cells.forEach(function (c) { CL(c.cell).forEach(function (line) { var x = splitLine(line), tid = byCode[x.c]; if (!tid || !x.s) return;
       if (c.period === 1) (ct[c.class_id] = ct[c.class_id] || {})[tid] = 1;
       var sn = mapSub(x.s), sid = sn ? subs[sn] : null; if (!sid) return; want[tid + '|' + c.class_id + '|' + sid] = { teacher_id: tid, class_id: c.class_id, subject_id: sid }; }); });
-    try { must(await db.from('classes').select('id,class_teacher_id')).forEach(function (k) { if (k.class_teacher_id && ct[k.id] && ct[k.id][k.class_teacher_id] && Object.keys(ct[k.id]).length > 1) { var o = {}; o[k.class_teacher_id] = 1; ct[k.id] = o; } }); } catch (e1) {}
+    try { must(await db.from('classes').select('id,class_teacher_id')).forEach(function (k) { if (k.class_teacher_id) { var o = {}; o[k.class_teacher_id] = 1; ct[k.id] = o; } }); } catch (e1) {}
     var wl = Object.keys(want).map(function (k) { return want[k]; }); if (!wl.length && !Object.keys(ct).length) return;
     must(await db.from('teacher_assignments').delete().not('id', 'is', null));
     for (var i = 0; i < wl.length; i += 200) must(await db.from('teacher_assignments').insert(wl.slice(i, i + 200)));
