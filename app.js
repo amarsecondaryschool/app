@@ -16,7 +16,8 @@
   var signed = {};
   var installEvt = null;
   STR.en.symbol_no = 'Symbol Numbers'; STR.en.s_symbol_no = 'Generate & edit'; if (STR.ne) { STR.ne.symbol_no = 'सिम्बोल नम्बर'; STR.ne.s_symbol_no = 'बनाउनुहोस् / सम्पादन'; }
-  STR.en.parent_id = 'Parent mobile number'; if (STR.ne) STR.ne.parent_id = 'अभिभावकको मोबाइल नम्बर'; STR.en.parent_phone = 'Parent mobile number (this is the login ID)'; STR.en.more = 'More'; STR.en.publish_results = 'Publish results'; STR.en.grade_sheet = 'Results & Ledger'; STR.en.class_routine = 'Class routine'; STR.en.timetable = 'Class routine'; STR.en.marksEntry = 'Marks'; STR.en.results = 'Results'; STR.en.home = STR.en.home || 'Home'; STR.en.grade_sheet = 'Results & Ledger'; STR.en.exams_manage = 'Exams (create / publish)'; STR.en.student_codes = "Child's Student ID (several children: separate with commas)"; STR.en.subject_mgmt = 'Subjects'; STR.en.user_accounts = 'Logins (ID & password)'; if (STR.ne) STR.ne.more = STR.ne.more || 'थप';
+  STR.en.health_report = 'Health Report'; STR.en.s_health_report = 'Height, weight, vision…'; if (STR.ne) { STR.ne.health_report = 'स्वास्थ्य रिपोर्ट'; STR.ne.s_health_report = 'उचाइ, तौल, दृष्टि…'; }
+  STR.en.symbol_no = 'Parent mobile number'; if (STR.ne) STR.ne.parent_id = 'अभिभावकको मोबाइल नम्बर'; STR.en.parent_phone = 'Parent mobile number (this is the login ID)'; STR.en.more = 'More'; STR.en.publish_results = 'Publish results'; STR.en.grade_sheet = 'Results & Ledger'; STR.en.class_routine = 'Class routine'; STR.en.timetable = 'Class routine'; STR.en.marksEntry = 'Marks'; STR.en.results = 'Results'; STR.en.home = STR.en.home || 'Home'; STR.en.grade_sheet = 'Results & Ledger'; STR.en.exams_manage = 'Exams (create / publish)'; STR.en.student_codes = "Child's Student ID (several children: separate with commas)"; STR.en.subject_mgmt = 'Subjects'; STR.en.user_accounts = 'Logins (ID & password)'; if (STR.ne) STR.ne.more = STR.ne.more || 'थप';
 
   try { state.lang = localStorage.getItem('amar_lang') || 'en'; } catch (e) {}
 
@@ -433,6 +434,7 @@
     { k: 'publish_results', i: '', g: 'a', name: 'gradeSheets' },
     { k: 'grade_sheet', i: '', g: 'a', name: 'resultsLedger' },
     { k: 'symbol_no', i: '', g: 'a', name: 'symbolNos' },
+    { k: 'health_report', i: '', g: 'a', name: 'healthReport' },
     { k: 'auto_reports', more: 1, i: '', g: 'a', name: 'reports' },
     { k: 'homework', i: '', g: 'a', name: 'homework' },
     { k: 'exam_routine', more: 1, i: '', g: 'a', name: 'examRoutine' },
@@ -450,6 +452,7 @@
     { k: 'attendance', i: '', name: 'attendance', ctOnly: 1 },
     { k: 'marks_entry', i: '', name: 'marksEntry' },
     { k: 'grade_sheet', i: '', name: 'resultsLedger', ctOnly: 1 },
+    { k: 'health_report', i: '', name: 'healthReport', hrOnly: 1 },
     { k: 'homework', i: '', name: 'homework' },
     { k: 'class_routine', i: '', name: 'myRoutine' },
     { k: 'notices', i: '', name: 'notices' },
@@ -491,7 +494,7 @@
     home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.5 7l8.5 6 8.5-6"/>'
   };
-  var ICK = { publish_results: 'upload', home: 'home', marksEntry: 'pencil', results: 'award', student_records: 'users', parent_info: 'users', teacher_records: 'cap', teachers: 'cap', user_accounts: 'key', class_mgmt: 'school', my_classes: 'school', subject_mgmt: 'book', attendance: 'check', marks_entry: 'pencil', exams_manage: 'file', grade_sheet: 'award', symbol_no: 'file', auto_reports: 'file', examination: 'file', exam_routine: 'file', homework: 'book', class_routine: 'clock', timetable: 'clock', fees: 'wallet', account: 'wallet', notices: 'bell', inbox: 'mail', calendar: 'calendar', staff_leave: 'calendar', import_export: 'upload', settings: 'gear', more: 'dots', admin: 'school', teacher: 'cap', parent: 'users' };
+  var ICK = { publish_results: 'upload', home: 'home', marksEntry: 'pencil', results: 'award', student_records: 'users', parent_info: 'users', teacher_records: 'cap', teachers: 'cap', user_accounts: 'key', class_mgmt: 'school', my_classes: 'school', subject_mgmt: 'book', attendance: 'check', marks_entry: 'pencil', exams_manage: 'file', grade_sheet: 'award', symbol_no: 'file', health_report: 'check', auto_reports: 'file', examination: 'file', exam_routine: 'file', homework: 'book', class_routine: 'clock', timetable: 'clock', fees: 'wallet', account: 'wallet', notices: 'bell', inbox: 'mail', calendar: 'calendar', staff_leave: 'calendar', import_export: 'upload', settings: 'gear', more: 'dots', admin: 'school', teacher: 'cap', parent: 'users' };
   function iconSvg(k, fb) { var p = ICP[ICK[k]]; return p ? '<svg viewBox="0 0 24 24" aria-hidden="true">' + p + '</svg>' : fb; }
   function tileHtml(f, i) {
     var cls = f.g ? GROUPS[f.g][1] : PALETTE[i % 4];
@@ -557,7 +560,7 @@
   async function tabHome(el) {
     var p = state.profile;
     var full = p.role === 'admin' ? ADMIN : p.role === 'teacher' ? TEACHER : PARENT, pre = await Promise.all([ctClasses(), lookups().catch(function () { return null; })]), ctIds = pre[0];
-    full = full.filter(function (f) { return !f.ctOnly || ctIds.length; });
+    full = full.filter(function (f) { return (!f.ctOnly || ctIds.length) && (!f.hrOnly || /jamuna/i.test(p.full_name || '') && /kandel/i.test(p.full_name || '')); });
     var isAd = p.role === 'admin', rest = isAd ? full.filter(function (f) { return f.more; }) : [], list = isAd ? full.filter(function (f) { return !f.more; }) : full;
     if (rest.length) list.push({ k: 'more', i: '⋯', view: function (e) { e.innerHTML = tiles(rest, false); bindTiles(e, rest); } });
     var tdy = today(), wd = new Date(tdy + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }), adTxt = new Date(tdy + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
