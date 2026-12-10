@@ -174,7 +174,7 @@
     }).join('') + '</div>';
     var hcls = D.forceHr || /play|nursery|kinder|\bkg\b|\bpg\b/i.test(D.cls.name || '') || (D.cls.level != null && +D.cls.level <= 5 && D.cls.level !== '');
     var hl = it.hl || {}, hv = function (v, u) { return v == null || v === '' ? '&nbsp;' : esc(String(v)) + (u || ''); };
-    var hrH = hcls ? '<table class="hr" data-lk="hr"><tr><th colspan="7">HEALTH REPORT</th></tr><tr><th>Height</th><th>Weight</th><th>BMI Status</th><th>Vision</th><th>Hearing</th><th>Dental Health</th><th>Hygiene</th></tr><tr><td>' + hv(hl.height, ' cm') + '</td><td>' + hv(hl.weight, ' kg') + '</td><td>' + hv(hl.bmi_status) + '</td><td>' + hv(hl.vision) + '</td><td>' + hv(hl.hearing) + '</td><td>' + hv(hl.dental) + '</td><td>' + hv(hl.hygiene) + '</td></tr></table>' : '';
+    var hrH = hcls ? '<table class="hr" data-lk="hr"><tr><th colspan="7">HEALTH REPORT</th></tr><tr><th>Height</th><th>Weight</th><th>BMI Status</th><th>Vision</th><th>Hearing</th><th>Oral Health</th><th>Hygiene</th></tr><tr><td>' + hv(hl.height, ' cm') + '</td><td>' + hv(hl.weight, ' kg') + '</td><td>' + hv(hl.bmi_status) + '</td><td>' + hv(hl.vision) + '</td><td>' + hv(hl.hearing) + '</td><td>' + hv(hl.dental) + '</td><td>' + hv(hl.hygiene) + '</td></tr></table>' : '';
     var S = {
       hr: hrH,
       hd: '<div class="hd">' + (L.logo ? '<img class="lg" data-lk="logo" src="' + logo + '">' : '<span class="lg" data-lk="logo"></span>') + '<div class="hc">' + (L.motto ? '<i data-lk="motto">' + esc(D.sch.motto || '“Education is the part of life”') + '</i>' : '') + '<h1>' + esc(D.sch.name) + '</h1><small data-lk="address">' + esc(L.address || D.sch.address || '') + '</small></div><span class="lg"></span></div>',
@@ -358,7 +358,7 @@
 
 
   /* Health report: height, weight, BMI status, vision, hearing, dental health, hygiene (one tab per item) */
-  var HF = [['height', 'Height', 'num', 'cm'], ['weight', 'Weight', 'num', 'kg'], ['bmi_status', 'BMI Status', 'sel', ['Normal', 'Underweight', 'Overweight']], ['vision', 'Vision', 'sel', ['Normal', 'Needs Check-up']], ['hearing', 'Hearing', 'sel', ['Normal', 'Needs Check-up']], ['dental', 'Dental Health', 'sel', ['Normal', 'Needs Check-up']], ['hygiene', 'Hygiene', 'sel', ['Good', 'Need Care']]];
+  var HF = [['height', 'Height', 'num', 'cm'], ['weight', 'Weight', 'num', 'kg'], ['bmi_status', 'BMI Status', 'sel', ['Normal', 'Underweight', 'Overweight']], ['vision', 'Vision', 'sel', ['Normal', 'Needs Check-up']], ['hearing', 'Hearing', 'sel', ['Normal', 'Needs Check-up']], ['dental', 'Oral Health', 'sel', ['Normal', 'Needs Check-up']], ['hygiene', 'Hygiene', 'sel', ['Good', 'Need Care']]];
   V.healthReport = async function (el) {
     A.skeleton(el);
     var lk = await A.lookups(true), me = A.state.profile || {}, can = me.role === 'admin' || (/jamuna/i.test(me.full_name || '') && /kandel/i.test(me.full_name || ''));
