@@ -62,10 +62,11 @@
     ess.sort(function (a, b) { var oa = window.AMAR_OPT[cid + '|' + a.subject_id] || 0, ob = window.AMAR_OPT[cid + '|' + b.subject_id] || 0; return oa - ob || (sn[a.subject_id].name < sn[b.subject_id].name ? -1 : 1); });
     var chosen = {}, any = {};
     try { if (studs.length) must(await db.from('student_optionals').select('student_id,subject_id').in('student_id', studs.map(function (s) { return s.id; }))).forEach(function (r) { chosen[r.student_id + '|' + r.subject_id] = 1; any[r.student_id] = 1; }); } catch (e) {}
+    var hlm = {}; try { must(await db.from('student_health').select('*').in('student_id', studs.map(function (s) { return s.id; }))).forEach(function (r) { hlm[r.student_id] = r; }); } catch (e) {}
     var syms = {}; try { must(await db.from('exam_symbols').select('student_id,symbol_no').eq('exam_id', exam.id)).forEach(function (r) { syms[r.student_id] = r.symbol_no; }); } catch (e) {}
     var items = studs.map(function (s) {
       var list = any[s.id] ? ess.filter(function (es) { return !window.AMAR_OPT[cid + '|' + es.subject_id] || chosen[s.id + '|' + es.subject_id]; }).map(function (es) { return window.AMAR_OPT[cid + '|' + es.subject_id] ? Object.assign({}, es, { chosen: true }) : es; }) : ess;
-      return { s: s, sym: syms[s.id] || '', res: G.studentResult(rule, list, mb[s.id] || {}) }; });
+      return { s: s, hl: hlm[s.id] || null, sym: syms[s.id] || '', res: G.studentResult(rule, list, mb[s.id] || {}) }; });
     G.rankAll(items);
     var byS = {}, subjRank = [];   // rank of every student in every subject (same marks = same rank) + subjects ranked by class average
     items.forEach(function (it) { it.res.subjects.forEach(function (sr) { if (sr.missing || sr.absent || !(sr.full > 0)) return; (byS[sr.subject_id] = byS[sr.subject_id] || []).push({ sr: sr, p: sr.obtained / sr.full }); }); });
@@ -79,58 +80,127 @@
   /* ---------- editable grade-sheet layout (saved in schools.sheet_layout) ---------- */
   var LAYDEF = { logo: true, motto: true, watermark: true, address: '', iemis: '', line1: '{exam} {year}', line2: 'GRADE SHEET', line3: 'GRADE {class}',
     lblBy: 'THE GRADE(S) SECURED BY', lblDob: 'DATE OF BIRTH', lblSymbol: 'SYMBOL NO', lblOf: 'OF', lblIemis: 'IEMIS CODE', lblIn: 'IN THE {exam} OF YEAR {year} ARE GIVEN BELOW.',
-    showEmis: true, showDob: true, showRoll: false, showRank: false, showAttendance: true, showDetails: true,
+    showEmis: true, showDob: true, showRoll: false, showRank: false, showAttendance: true, showDetails: true, tz: 10,
     notes: '1. One Credit Hour Equals 32 Hours.\n2. TH: Theory (Final/External), IN: Internal.', sig1: 'Prepared By', sig1n: '', sig2: 'Checked By', sig2n: '', sig3: 'Approved By', sig3n: '', showIssue: true, issueDate: '', font: 'serif', accent: '#1a1a1a' };
-  function layOf(sch) { var o = {}, s = (sch && sch.sheet_layout) || {}; Object.keys(LAYDEF).forEach(function (k) { o[k] = s[k] != null ? s[k] : LAYDEF[k]; }); return o; }
+  var FIELDS = { name: 'Student name', dob: 'Date of birth', symbol: 'Symbol no', school: 'School name', iemis: 'IEMIS code', cls: 'Class', roll: 'Roll no', adm: 'Admission no', emis: 'EMIS no', father: "Father's name", mother: "Mother's name", rank: 'Rank in class', text: 'Sentence (no value)', blank: 'Empty line (write by hand)' };
+  var COLS = { sn: 'S.N.', sub: 'Subject', ch: 'Credit hour', gp: 'Grade point', gr: 'Grade', fg: 'Final grade', rm: 'Remarks', ob: 'Marks obtained', fm: 'Full marks', pc: 'Percentage', rk: 'Rank in subject' };
+  var SECS = { hd: 'School heading', tt: 'Title lines', st: 'Student details', m: 'Marks table', at: 'Attendance', hr: 'Health report', bt: 'Notes & grade details', sg: 'Signatures' };
+  var COLT = [['sub', 'SUBJECTS'], ['ch', 'CREDIT\nHOUR(CH)'], ['gp', 'GRADE\nPOINT(GP)'], ['gr', 'GRADE'], ['fg', 'FINAL\nGRADE'], ['rm', 'REMARKS']], COLM = [['sn', 'S.N.'], ['sub', 'SUBJECTS'], ['ch', 'CREDIT HOUR'], ['gr', 'OBTAINED GRADE'], ['gp', 'GRADE POINT']];
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function layOf(sch) {
+    var o = {}, s = (sch && sch.sheet_layout) || {};
+    Object.keys(LAYDEF).forEach(function (k) { o[k] = s[k] != null ? s[k] : LAYDEF[k]; });
+    o.heads = s.heads ? clone(s.heads) : [[o.line1, 14], [o.line2, 12.5], [o.line3, 12.5]].filter(function (x) { return x[0]; }).map(function (x) { return { t: x[0], s: x[1] }; });
+    o.rows = s.rows ? clone(s.rows) : [[{ k: 'name', lb: o.lblBy, emis: !!o.showEmis, roll: !!o.showRoll, rank: !!o.showRank }],
+      o.showDob ? [{ k: 'dob', lb: o.lblDob }, { k: 'symbol', lb: o.lblSymbol, w: 0.55 }] : [{ k: 'symbol', lb: o.lblSymbol, w: 0.55 }],
+      [{ k: 'school', lb: o.lblOf }, { k: 'iemis', lb: o.lblIemis, w: 0.55 }], [{ k: 'text', lb: o.lblIn }]];
+    o.colsT = s.colsT ? clone(s.colsT) : COLT.map(function (c) { return { k: c[0], h: c[1] }; });
+    o.colsM = s.colsM ? clone(s.colsM) : COLM.map(function (c) { return { k: c[0], h: c[1] }; });
+    o.sigs = s.sigs ? clone(s.sigs) : [1, 2, 3].map(function (i) { return { lab: o['sig' + i], nm: o['sig' + i + 'n'], date: i === 2 && !!o.showIssue }; });
+    o.order = s.order ? clone(s.order) : ['hd', 'tt', 'st', 'm', 'at', 'bt', 'sg'];
+    if (o.order.indexOf('hr') < 0) o.order.splice(Math.max(o.order.indexOf('m'), -1) + 1, 0, 'hr');
+    Object.keys(SECS).forEach(function (k) { if (o.order.indexOf(k) < 0) o.order.push(k); });
+    o.off = s.off ? clone(s.off) : { at: o.showAttendance === false };
+    return o;
+  }
   function roman(n) { var m = [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']], s = ''; m.forEach(function (p) { while (n >= p[0]) { s += p[1]; n -= p[0]; } }); return s; }
   function safe(f) { try { var r = f(); return r == null || /invalid|NaN/i.test(String(r)) ? '' : r; } catch (e) { return ''; } }
   function dobBoth(s) { var bsd = s.dob_bs || (s.dob && A.bs ? safe(function () { return A.bs(s.dob); }) : ''), ad = s.dob || (s.dob_bs && A.adOf ? safe(function () { return A.adOf(s.dob_bs); }) : ''); return (bsd ? bsd + ' (B.S.)' : '') + (bsd && ad ? ' &nbsp; ' : '') + (ad ? ad + ' (A.D.)' : ''); }
+  var SPAN = { sn: 1, fg: 1, rm: 1, ob: 1, fm: 1, pc: 1, rk: 1 };
   function sheetHtml(D, exam, mid, it) {
     var L = D.lay || layOf(D.sch), r = it.res, rule = D.rule, k = 0, rows = '', nc = !!(window.AMAR_NOCR && window.AMAR_NOCR[D.cls.id]), cf = function (x) { return nc ? '-' : String(+(+x).toFixed(2)); };
-    var cn = D.cls.name || '', cm = /\d+/.exec(cn), clsTxt = cm ? roman(+cm[0]) : cn.toUpperCase(), tok = function (s) { return esc(String(s || '').replace(/\{exam\}/g, (exam.name || '').toUpperCase()).replace(/\{year\}/g, exam.academic_year || '').replace(/\{class\}/g, clsTxt).replace(/\{school\}/g, (D.sch.name || '').toUpperCase())).replace(/\s+/g, ' ').trim(); };
+    var cn = D.cls.name || '', cm = /\d+/.exec(cn), clsTxt = cm ? roman(+cm[0]) : cn.toUpperCase(), tok = function (s) { return esc(String(s || '').replace(/\{exam\}/g, (exam.name || '').toUpperCase()).replace(/\{year\}/g, exam.academic_year || '').replace(/\{class\}/g, clsTxt).replace(/\{school\}/g, (D.sch.name || '').toUpperCase())).replace(/[ \t]+/g, ' ').trim(); };
+    var cols = (mid ? L.colsM : L.colsT) || [], off = L.off || {}, hdr = function (h) { return esc(h || '').replace(/\n/g, '<br>'); };
     r.subjects.forEach(function (sr) {
       if (sr.missing) return; k++;
       var nm = (D.sn[sr.subject_id].name || '').toUpperCase(), opt = window.AMAR_OPT[D.cls.id + '|' + sr.subject_id] ? 'OPT-' + (window.AMAR_OPT[D.cls.id + '|' + sr.subject_id] === 2 ? 'II' : 'I') + ' ' : (D.cls.level >= 9 && D.cls.level <= 10 ? 'COMP. ' : '');
       var dsc = function (g) { var q = rule.rules.filter(function (x) { return x.grade === g; })[0]; return q && q.desc ? esc(String(q.desc).toUpperCase()) : ''; };
-      if (!mid) {
-        var P = sr.parts ? [['th', 'TH'], ['pr', 'PR'], ['in', 'IN']].filter(function (c) { return sr.parts[c[0]]; }) : [], fgd = sr.absent ? 'Ab*' : sr.grade;
-        if (P.length > 1) {
-          rows += '<tr class="top"><td class="l">' + opt + esc(nm) + '(' + P[0][1] + ')</td><td>' + cf(sr.parts[P[0][0]].ch) + '</td><td>' + (+sr.parts[P[0][0]].gp) + '</td><td>' + sr.parts[P[0][0]].grade + '</td><td rowspan="' + P.length + '" class="fg">' + fgd + '</td><td rowspan="' + P.length + '" class="rm">' + (sr.absent ? 'ABSENT' : dsc(sr.grade)) + '</td></tr>';
-          P.slice(1).forEach(function (c) { rows += '<tr><td class="l">' + opt + esc(nm) + '(' + c[1] + ')</td><td>' + cf(sr.parts[c[0]].ch) + '</td><td>' + (+sr.parts[c[0]].gp) + '</td><td>' + sr.parts[c[0]].grade + '</td></tr>'; });
-        } else rows += '<tr class="top"><td class="l">' + opt + esc(nm) + '</td><td>' + cf(sr.credit) + '</td><td>' + (+(+sr.gp).toFixed(2)) + '</td><td>' + fgd + '</td><td class="fg">' + fgd + '</td><td class="rm">' + (sr.absent ? 'ABSENT' : dsc(sr.grade)) + '</td></tr>';
-      } else rows += '<tr class="top"><td>' + k + '</td><td class="l">' + opt + esc(nm) + '</td><td>' + cf(sr.credit) + '</td><td>' + (sr.absent ? 'Ab*' : sr.grade) + '</td><td>' + f2(sr.gp) + '</td></tr>';
+      var P = !mid && sr.parts ? [['th', 'TH'], ['pr', 'PR'], ['in', 'IN']].filter(function (c) { return sr.parts[c[0]]; }) : [], multi = P.length > 1, n = multi ? P.length : 1, fgd = sr.absent ? 'Ab*' : sr.grade;
+      for (var i = 0; i < n; i++) {
+        var part = multi ? P[i] : null, pd = multi ? sr.parts[part[0]] : null;
+        rows += '<tr' + (i === 0 ? ' class="top"' : '') + '>' + cols.map(function (c) {
+          if (SPAN[c.k] && i > 0) return '';
+          var rs = SPAN[c.k] && n > 1 ? ' rowspan="' + n + '"' : '';
+          switch (c.k) {
+            case 'sn': return '<td' + rs + '>' + k + '</td>';
+            case 'sub': return '<td class="l">' + opt + esc(nm) + (multi ? '(' + part[1] + ')' : '') + '</td>';
+            case 'ch': return '<td>' + cf(multi ? pd.ch : sr.credit) + '</td>';
+            case 'gp': return '<td>' + (multi ? +pd.gp : mid ? f2(sr.gp) : +(+sr.gp).toFixed(2)) + '</td>';
+            case 'gr': return '<td>' + (multi ? pd.grade : fgd) + '</td>';
+            case 'fg': return '<td' + rs + ' class="fg">' + fgd + '</td>';
+            case 'rm': return '<td' + rs + ' class="rm">' + (sr.absent ? 'ABSENT' : dsc(sr.grade)) + '</td>';
+            case 'ob': return '<td' + rs + '>' + (sr.absent ? 'Ab' : sr.obtained != null ? +(+sr.obtained).toFixed(2) : '') + '</td>';
+            case 'fm': return '<td' + rs + '>' + (sr.full != null ? +(+sr.full).toFixed(2) : '') + '</td>';
+            case 'pc': return '<td' + rs + '>' + (!sr.absent && sr.full > 0 && sr.obtained != null ? Math.round(sr.obtained / sr.full * 1000) / 10 + '%' : '') + '</td>';
+            case 'rk': return '<td' + rs + '>' + (sr.rank || '') + '</td>';
+          }
+          return '<td></td>';
+        }).join('') + '</tr>';
+      }
     });
-    var cr = r.subjects.reduce(function (a, x) { return a + (x.missing ? 0 : x.credit); }, 0), head = mid ? '<tr><th>S.N.</th><th>SUBJECTS</th><th>CREDIT HOUR</th><th>OBTAINED GRADE</th><th>GRADE POINT</th></tr>' : '<tr><th>SUBJECTS</th><th>CREDIT<br>HOUR(CH)</th><th>GRADE<br>POINT(GP)</th><th>GRADE</th><th>FINAL<br>GRADE</th><th>REMARKS</th></tr>';
-    var foot = mid ? '<tr class="gpa"><td colspan="2"><b>GRADE POINT AVERAGE (GPA)</b></td><td><b>' + cf(cr) + '</b></td><td>-</td><td><b>' + (r.complete ? f2(r.gpa) : '') + '</b></td></tr>' : '<tr class="gpa"><td class="l"></td><td><b>' + cf(cr) + '</b></td><td colspan="4" class="l"><b>GRADE POINT AVERAGE = ' + (r.complete ? f2(r.gpa) : 'INCOMPLETE') + '</b></td></tr>';
-    var pd = D.att && D.att.by[it.s.id], attHtml = L.showAttendance && D.att ? '<div class="at"><b>ATTENDANCE</b> &nbsp; School days: <b>' + D.att.total + '</b> &nbsp;|&nbsp; Present: <b>' + (pd == null ? '-' : pd) + '</b>' + (pd != null && D.att.total ? ' &nbsp;|&nbsp; <b>' + Math.round(pd / D.att.total * 1000) / 10 + '%</b>' : '') + '</div>' : '';
+    var cr = r.subjects.reduce(function (a, x) { return a + (x.missing ? 0 : x.credit); }, 0), ci = -1; cols.forEach(function (c, i) { if (ci < 0 && c.k === 'ch') ci = i; });
+    var head = '<tr>' + cols.map(function (c, i) { return '<th data-lk="col:' + i + '">' + hdr(c.h) + '</th>'; }).join('') + '</tr>', gv = r.complete ? f2(r.gpa) : '', gtxt = 'GRADE POINT AVERAGE = ' + (r.complete ? f2(r.gpa) : 'INCOMPLETE'), foot;
+    if (ci < 0) foot = '<tr class="gpa"><td colspan="' + Math.max(cols.length, 1) + '" class="l"><b>' + gtxt + '</b></td></tr>';
+    else if (cols[cols.length - 1].k === 'gp' && ci < cols.length - 1) foot = '<tr class="gpa">' + (ci ? '<td colspan="' + ci + '"><b>GRADE POINT AVERAGE (GPA)</b></td>' : '') + '<td><b>' + cf(cr) + '</b></td>' + cols.slice(ci + 1).map(function (c) { return c.k === 'gp' ? '<td><b>' + gv + '</b></td>' : '<td>-</td>'; }).join('') + '</tr>';
+    else foot = '<tr class="gpa">' + (ci ? '<td colspan="' + ci + '" class="l"></td>' : '') + '<td><b>' + cf(cr) + '</b></td>' + (ci < cols.length - 1 ? '<td colspan="' + (cols.length - ci - 1) + '" class="l"><b>' + gtxt + '</b></td>' : '') + '</tr>';
+    var pd0 = D.att && D.att.by[it.s.id], attHtml = D.att ? '<div class="at" data-lk="at"><b>ATTENDANCE</b> &nbsp; School days: <b>' + D.att.total + '</b> &nbsp;|&nbsp; Present: <b>' + (pd0 == null ? '-' : pd0) + '</b>' + (pd0 != null && D.att.total ? ' &nbsp;|&nbsp; <b>' + Math.round(pd0 / D.att.total * 1000) / 10 + '%</b>' : '') + '</div>' : '';
     var gt = rule.rules.slice().sort(function (a, b) { return b.min - a.min; }), gr = gt.map(function (g, i) { var hi = i ? gt[i - 1].min : 100; return '<tr><td>' + (i + 1) + '</td><td>' + (i ? g.min + ' TO BELOW ' + hi : g.min + ' TO ' + hi) + '</td><td>' + g.grade + '</td><td>' + esc(String(g.desc || '').toUpperCase()) + '</td><td>' + (+g.gp).toFixed(1) + '</td></tr>'; }).join('');
-    var det = L.showDetails ? '<table class="g"><tr><th colspan="5">DETAILS OF GRADE SHEET</th></tr><tr class="gh"><th>S.N.</th><th>ACHIEVEMENT IN PERCENT</th><th>GRADE</th><th>DESCRIPTION</th><th>GRADE POINT</th></tr>' + gr + '</table>' : '';
-    var emis = L.showEmis && it.s.emis_no ? ' (' + esc(it.s.emis_no) + ')' : '', roll = L.showRoll && it.s.roll_no ? ' &nbsp; ROLL NO: <b>' + esc(it.s.roll_no) + '</b>' : '', rank = L.showRank && it.rank && r.complete ? ' &nbsp; RANK: <b>' + it.rank + '/' + D.items.length + '</b>' : '';
+    var det = L.showDetails ? '<table class="g" data-lk="det"><tr><th colspan="5">DETAILS OF GRADE SHEET</th></tr><tr class="gh"><th>S.N.</th><th>ACHIEVEMENT IN PERCENT</th><th>GRADE</th><th>DESCRIPTION</th><th>GRADE POINT</th></tr>' + gr + '</table>' : '';
     var sym = esc(it.sym || it.s.admission_no || it.s.roll_no || (it.s.student_code || '').slice(-6)), issue = L.issueDate || (A.bs && A.today ? safe(function () { return A.bs(A.today()); }) : '');
     var logo = new URL('logo.png', location.href).href, notes = String(L.notes || '').split('\n').filter(Boolean).map(function (x) { return '<div>' + esc(x) + '</div>'; }).join('');
-    var sig = function (key, lab, nm, extra) { return '<div class="sc">' + (nm ? '<div class="sn" data-lk="' + key + 'n">' + esc(nm) + '</div>' : '<div class="sn" data-lk="' + key + 'n">&nbsp;</div>') + '<div class="sl" data-lk="' + key + '">' + esc(lab) + '</div>' + (extra || '') + '</div>'; };
-    var sigs = '<div class="sg">' + sig('sig1', L.sig1, L.sig1n) + sig('sig2', L.sig2, L.sig2n, L.showIssue ? '<div class="di" data-lk="issueDate">Date of Issue: ' + esc(issue) + '</div>' : '') + sig('sig3', L.sig3, L.sig3n) + '</div>';
-    return '<section class="pg ' + (L.font === 'sans' ? 'sans' : '') + '" style="--ac:' + esc(L.accent || '#1a1a1a') + '"><div class="in">' + (L.watermark ? '<img class="wm" src="' + logo + '">' : '') +
-      '<div class="hd">' + (L.logo ? '<img class="lg" src="' + logo + '">' : '<span class="lg"></span>') + '<div class="hc">' + (L.motto ? '<i>' + esc(D.sch.motto || '“Education is the part of life”') + '</i>' : '') + '<h1>' + esc(D.sch.name) + '</h1><small data-lk="address">' + esc(L.address || D.sch.address || '') + '</small></div><span class="lg"></span></div>' +
-      '<div class="tt"><h2 data-lk="line1">' + tok(L.line1) + '</h2><h3 data-lk="line2">' + tok(L.line2) + '</h3><h4 data-lk="line3">' + tok(L.line3) + '</h4></div>' +
-      '<div class="st"><div class="ln"><span class="lb" data-lk="lblBy">' + tok(L.lblBy) + '</span><b class="v c1">' + esc(it.s.full_name.toUpperCase()) + emis + roll + rank + '</b></div>' +
-      '<div class="ln">' + (L.showDob ? '<span class="lb" data-lk="lblDob">' + tok(L.lblDob) + '</span><b class="v">' + dobBoth(it.s) + '</b>' : '<span class="lb"></span><b class="v"></b>') + '<span class="lb r" data-lk="lblSymbol">' + tok(L.lblSymbol) + '</span><b class="v w2">' + sym + '</b></div>' +
-      '<div class="ln"><span class="lb" data-lk="lblOf">' + tok(L.lblOf) + '</span><b class="v">' + esc((D.sch.name || '').toUpperCase()) + (D.sch.address ? ', ' + esc(D.sch.address.toUpperCase()) : '') + '</b><span class="lb r" data-lk="lblIemis">' + tok(L.lblIemis) + '</span><b class="v w2" data-lk="iemis">' + esc(L.iemis || '') + '</b></div>' +
-      '<div class="ln"><span class="lb" data-lk="lblIn">' + tok(L.lblIn) + '</span></div></div>' +
-      '<table class="m">' + head + rows + foot + '</table>' + attHtml + '<div class="bt"><div class="nt" data-lk="notes">' + (notes || '<div>&nbsp;</div>') + '</div>' + det + '</div>' + sigs + '</div></section>';
+    var val = function (c) {
+      var s = it.s;
+      switch (c.k) {
+        case 'name': return esc((s.full_name || '').toUpperCase()) + (c.emis && s.emis_no ? ' (' + esc(s.emis_no) + ')' : '') + (c.roll && s.roll_no ? ' &nbsp; ROLL NO: <b>' + esc(s.roll_no) + '</b>' : '') + (c.rank && it.rank && r.complete ? ' &nbsp; RANK: <b>' + it.rank + '/' + D.items.length + '</b>' : '');
+        case 'dob': return dobBoth(s);
+        case 'symbol': return sym;
+        case 'school': return esc((D.sch.name || '').toUpperCase()) + (D.sch.address ? ', ' + esc(D.sch.address.toUpperCase()) : '');
+        case 'iemis': return esc(L.iemis || '');
+        case 'cls': return esc(clsTxt);
+        case 'roll': return esc(s.roll_no || '');
+        case 'adm': return esc(s.admission_no || '');
+        case 'emis': return esc(s.emis_no || '');
+        case 'father': return esc((s.father_name || '').toUpperCase());
+        case 'mother': return esc((s.mother_name || '').toUpperCase());
+        case 'rank': return it.rank && r.complete ? it.rank + '/' + D.items.length : '';
+      }
+      return '';
+    };
+    var stH = '<div class="st">' + (L.rows || []).map(function (row, ri) {
+      return '<div class="ln">' + row.map(function (c, ci) {
+        var lk = ' data-lk="fl:' + ri + ':' + ci + '"', lb = '<span class="lb' + (ci ? ' r' : '') + '"' + lk + '>' + tok(c.lb) + '</span>';
+        return c.k === 'text' ? lb : lb + '<b class="v" style="flex:' + (c.w || 1) + '"' + lk + '>' + val(c) + '</b>';
+      }).join('') + '</div>';
+    }).join('') + '</div>';
+    var hcls = D.forceHr || /play|nursery|kinder|\bkg\b|\bpg\b/i.test(D.cls.name || '') || (D.cls.level != null && +D.cls.level <= 5 && D.cls.level !== '');
+    var hl = it.hl || {}, hv = function (v, u) { return v == null || v === '' ? '&nbsp;' : esc(String(v)) + (u || ''); };
+    var hrH = hcls ? '<table class="hr" data-lk="hr"><tr><th colspan="7">HEALTH REPORT</th></tr><tr><th>Height</th><th>Weight</th><th>BMI Status</th><th>Vision</th><th>Hearing</th><th>Dental Health</th><th>Hygiene</th></tr><tr><td>' + hv(hl.height, ' cm') + '</td><td>' + hv(hl.weight, ' kg') + '</td><td>' + hv(hl.bmi_status) + '</td><td>' + hv(hl.vision) + '</td><td>' + hv(hl.hearing) + '</td><td>' + hv(hl.dental) + '</td><td>' + hv(hl.hygiene) + '</td></tr></table>' : '';
+    var S = {
+      hr: hrH,
+      hd: '<div class="hd">' + (L.logo ? '<img class="lg" data-lk="logo" src="' + logo + '">' : '<span class="lg" data-lk="logo"></span>') + '<div class="hc">' + (L.motto ? '<i data-lk="motto">' + esc(D.sch.motto || '“Education is the part of life”') + '</i>' : '') + '<h1>' + esc(D.sch.name) + '</h1><small data-lk="address">' + esc(L.address || D.sch.address || '') + '</small></div><span class="lg"></span></div>',
+      tt: '<div class="tt">' + (L.heads || []).map(function (h, i) { return '<div class="tl" data-lk="hd:' + i + '" style="font-size:' + (h.s || 12.5) + 'px">' + tok(h.t) + '</div>'; }).join('') + '</div>',
+      st: stH,
+      m: '<table class="m">' + head + rows + foot + '</table>',
+      at: attHtml,
+      bt: '<div class="bt"><div class="nt" data-lk="notes">' + (notes || '<div>&nbsp;</div>') + '</div>' + det + '</div>',
+      sg: '<div class="sg">' + (L.sigs || []).map(function (g, i) { return '<div class="sc"><div class="sn" data-lk="sg:' + i + '">' + (g.nm ? esc(g.nm) : '&nbsp;') + '</div><div class="sl" data-lk="sg:' + i + '">' + esc(g.lab) + '</div>' + (g.date ? '<div class="di" data-lk="sg:' + i + '">Date of Issue: ' + esc(issue) + '</div>' : '') + '</div>'; }).join('') + '</div>'
+    };
+    return '<section class="pg ' + (L.font === 'sans' ? 'sans' : '') + '" style="--ac:' + esc(L.accent || '#1a1a1a') + ';--tz:' + (+L.tz || 10) + 'px"><div class="in">' + (L.watermark ? '<img class="wm" src="' + logo + '">' : '') +
+      (L.order || []).filter(function (x) { return !off[x] && S[x]; }).map(function (x) { return S[x]; }).join('') + '</div></section>';
   }
   var CSS = '@page{size:A4 portrait;margin:6mm}*{box-sizing:border-box}body{font-family:"Times New Roman",Georgia,serif;margin:0 auto;color:#111;width:198mm}.pg.sans{font-family:Arial,Helvetica,sans-serif}.pg{--ac:#1a1a1a;position:relative;width:198mm;height:138mm;margin-bottom:3mm;padding:2.5mm;break-inside:avoid;border:2.2px double var(--ac);overflow:hidden}.pg:nth-of-type(2n){break-after:page;margin-bottom:0}.in{height:100%;display:flex;flex-direction:column;position:relative;padding:0 3mm}.wm{position:absolute;left:50%;top:48%;width:46%;transform:translate(-50%,-50%);opacity:.06;pointer-events:none}.in>*{position:relative}.in>.wm{position:absolute}' +
     '.hd{display:flex;align-items:center;justify-content:space-between;gap:6px}.hd .lg{width:46px;height:46px;flex:none}.hc{text-align:center;flex:1}.hc i{font-size:9px;display:block}.hc h1{margin:0;font-size:19px;letter-spacing:.6px;line-height:1.1}.hc small{font-size:9.5px;font-weight:bold}' +
-    '.tt{text-align:center;margin:2px 0 3px;border-top:1.4px solid var(--ac);padding-top:2px}.tt h2{margin:0;font-size:14px;letter-spacing:.4px}.tt h3{margin:1px 0;font-size:12.5px}.tt h4{margin:0;font-size:12.5px}.tt h4:empty{display:none}' +
+    '.tt{text-align:center;margin:2px 0 3px;border-top:1.4px solid var(--ac);padding-top:2px}.hr{width:100%;border-collapse:collapse;margin:3px 0;font-size:9px}.hr th,.hr td{border:1px solid var(--ac);text-align:center;padding:1px 3px;line-height:1.15}.hr th{background:#eef1f5}.tl{margin:1px 0;font-weight:bold;letter-spacing:.3px;line-height:1.2}.tl:empty{display:none}' +
     '.st{font-size:10.5px;margin-bottom:3px}.ln{display:flex;align-items:flex-end;gap:5px;margin:2.5px 0}.lb{white-space:nowrap;font-size:10px}.lb.r{margin-left:8px}.v{flex:1;border-bottom:1px dotted #333;font-size:10.5px;padding:0 4px;min-height:12px}.v.w2{flex:.55}' +
-    'table{border-collapse:collapse;width:100%}.m{border:1.4px solid var(--ac)}.m th,.m td{border:1px solid var(--ac);text-align:center;padding:1.5px 3px;font-size:10px;line-height:1.15}.m th{background:#eef1f5;font-weight:bold;font-size:9.5px}.m td.l{text-align:left;font-weight:600;padding-left:5px}.m td.fg{font-weight:bold;font-size:11px}.m td.rm{text-align:left;padding-left:8px;font-size:9px;font-weight:600}.m tr.top td{border-top:1.3px solid var(--ac)}.m tr.gpa td{background:#f4f6f9;font-size:11px;padding:2.5px 4px}' +
+    'table{border-collapse:collapse;width:100%}.m{border:1.4px solid var(--ac)}.m th,.m td{border:1px solid var(--ac);text-align:center;padding:1.5px 3px;font-size:var(--tz,10px);line-height:1.15}.m th{background:#eef1f5;font-weight:bold;font-size:calc(var(--tz,10px) - .5px)}.m td.l{text-align:left;font-weight:600;padding-left:5px}.m td.fg{font-weight:bold;font-size:11px}.m td.rm{text-align:left;padding-left:8px;font-size:9px;font-weight:600}.m tr.top td{border-top:1.3px solid var(--ac)}.m tr.gpa td{background:#f4f6f9;font-size:11px;padding:2.5px 4px}' +
     '.at{font-size:9px;border:1px solid var(--ac);padding:1.5px 6px;margin-top:3px;background:#fafafa}.bt{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;margin-top:5px;flex:none}.nt{font-size:8px;line-height:1.35;flex:1}.g{width:56%;border:1.2px solid var(--ac)}.g th,.g td{border:1px solid var(--ac);font-size:7.2px;text-align:left;padding:0 4px;line-height:1.2}.g th{text-align:center;background:#eef1f5}.g tr.gh th{font-size:6.8px}.g td:first-child,.g td:nth-child(3),.g td:last-child{text-align:center}' +
     '.sg{display:flex;justify-content:space-between;gap:14px;margin-top:auto;padding-top:6px;flex:none}.sc{flex:1;text-align:center;font-size:10px}.sn{font-weight:bold;min-height:13px;font-size:10px}.sl{border-top:1px dashed #222;margin:0 6px;padding-top:2px;font-weight:bold}.di{font-size:9px;margin-top:2px;font-weight:bold}';
 
   /* on-screen preview with Print button (no pop-up needed, works on phones) */
   function printSheets(html, title) {
     var css = '<style>' + CSS.replace(/body\{[^}]*\}/, '.shw{font-family:"Times New Roman",Georgia,serif;color:#111}') + '.shw{width:198mm;margin:0 auto}.shw .pg{background:#fff;border:1px solid #cfd6df;margin-bottom:8px!important}@media print{.shw{zoom:1!important;width:198mm!important}.shw .pg{border:0!important;margin-bottom:3mm!important}}</style>';
-    var z0 = Math.min(1, (Math.min(window.innerWidth, document.documentElement.clientWidth || 9999) - 36) / 748);
+    var shellW = function () { var sh = document.querySelector('.shell'); return Math.min(window.innerWidth, document.documentElement.clientWidth || 9999, sh && sh.clientWidth ? sh.clientWidth : 9999); };
+    var z0 = Math.min(1, (shellW() - 40) / 748);
     var body = css + '<div class="shw" style="zoom:' + z0 + '">' + html + '</div>';
     if (A.printable) A.printable(title || 'Grade sheets', body);
     else A.push({ title: function () { return title || 'Grade sheets'; }, render: function (el) { el.innerHTML = '<div class="noprint" style="margin-bottom:12px"><button class="btn primary" id="pbtn">Print / Save as PDF</button></div><div class="printable">' + body + '</div>'; $('#pbtn', el).onclick = function () { window.print(); }; } });
@@ -139,7 +209,7 @@
       var w = document.querySelector('.shw');
       if (!w) { if (tries++ < 20) setTimeout(fit, 100); return; }
       try { fitSheets(w); } catch (e) {}
-      var nat = w.offsetWidth || 748, avail = Math.min(window.innerWidth, document.documentElement.clientWidth || 9999) - 36;
+      var nat = w.offsetWidth || 748, avail = shellW() - 40;
       w.style.zoom = Math.min(1, avail / nat);
     })();
   }
@@ -195,49 +265,133 @@
   /* ---------- Grade sheet layout editor (admin) with live preview ---------- */
   V.sheetLayout = async function (el) {
     el.innerHTML = '<div class="skel"></div>';
-    A.dropSchool(); var sch = await A.school(), L = layOf(sch);
+    A.dropSchool(); var sch = await A.school(), L = layOf(sch), mid = false, sel = '';
     var RULES = [[90, 'A+', 4, 'Outstanding'], [80, 'A', 3.6, 'Excellent'], [70, 'B+', 3.2, 'Very Good'], [60, 'B', 2.8, 'Good'], [50, 'C+', 2.4, 'Satisfactory'], [40, 'C', 2, 'Acceptable'], [35, 'D', 1.6, 'Basic'], [0, 'NG', 0, 'Not Graded']].map(function (x) { return { min: x[0], grade: x[1], gp: x[2], desc: x[3] }; });
-    var names = ['Nepali', 'English', 'Mathematics', 'Science & Technology', 'Social Studies', 'Health Physical & Creative Art', 'Hamro Gaurab Hamro Bharatpur'], sn = {}, subs = names.map(function (n, i) { sn['s' + i] = { name: n }; var ch = i === 5 ? 1.5 : i === 6 ? 2 : 2.5; return { subject_id: 's' + i, credit: ch * 2, gp: 3.8, grade: i % 3 === 1 ? 'A' : 'A+', parts: { th: { ch: ch, gp: 3.6, grade: 'A' }, in: { ch: ch, gp: 4, grade: 'A+' } } }; });
-    function demo() { return A.sheetHtml({ lay: L, cls: { id: 'x', level: 8, name: 'Class 8' }, sch: Object.assign({}, sch, { name: sch.name || 'AMAR SECONDARY SCHOOL' }), sn: sn, rule: { rules: RULES }, att: { total: 78, by: { s1: 72 } }, items: [1] }, { name: 'Second Terminal Examination', academic_year: '2083' }, false, { s: { id: 's1', full_name: 'Sample Student', admission_no: '100047', emis_no: '3500500608008742', dob_bs: '2067-12-15', dob: '2011-03-29', roll_no: '12' }, res: { complete: true, gpa: 3.78, subjects: subs } }); }
-    var T = function (k, lab, hint) { return '<label>' + esc(lab) + '</label><input type="text" data-k="' + k + '" value="' + esc(L[k]) + '" style="width:100%;margin-bottom:6px"' + (hint ? ' placeholder="' + esc(hint) + '"' : '') + '>'; };
-    var C = function (k, lab) { return '<label class="row" style="gap:8px;align-items:center;margin:6px 0"><input type="checkbox" data-c="' + k + '"' + (L[k] ? ' checked' : '') + '> ' + esc(lab) + '</label>'; };
-    el.innerHTML = '<p class="muted sm"><b>Tap any text on the sheet below to edit it.</b> Changes show instantly. <b>{exam}</b> {year} {class} {school} are replaced automatically.</p>' +
-      '<div style="position:sticky;top:6px;z-index:5"><div class="card" style="overflow:hidden;margin-bottom:6px;box-shadow:0 8px 24px rgba(19,41,75,.25)"><div id="lpv" style="transform-origin:top left;width:198mm"></div></div><div class="card" id="lep" style="margin:0 0 8px;box-shadow:0 8px 24px rgba(19,41,75,.18)"></div></div>' +
-      '<details><summary class="muted sm" style="padding:8px 2px;cursor:pointer">More options (form)</summary><div class="card"><h4>Heading</h4>' + T('line1', 'Line 1', '{exam} {year}') + T('line2', 'Line 2') + T('line3', 'Line 3 (leave empty to hide)') + T('address', 'School address (empty = use Settings address)') + T('iemis', 'IEMIS code') + C('logo', 'Show school logo') + C('motto', 'Show motto above school name') + C('watermark', 'Faint logo watermark') + '</div>' +
-      '<div class="card"><h4>Student details</h4>' + T('lblBy', 'Label: student name') + T('lblDob', 'Label: date of birth') + T('lblSymbol', 'Label: symbol no') + T('lblOf', 'Label: school') + T('lblIemis', 'Label: IEMIS code') + T('lblIn', 'Sentence above the table') + C('showEmis', 'Show EMIS number after the name') + C('showDob', 'Show date of birth') + C('showRoll', 'Show roll number') + C('showRank', 'Show rank') + C('showAttendance', 'Show attendance box') + '</div>' +
-      '<div class="card"><h4>Notes and grade table</h4><label>Notes (one per line)</label><textarea data-k="notes" rows="3" style="width:100%">' + esc(L.notes) + '</textarea>' + C('showDetails', 'Show "Details of grade sheet" table') + '</div>' +
-      '<div class="card"><h4>Signatures</h4>' + T('sig1', 'Left label') + T('sig1n', 'Left name (optional)') + T('sig2', 'Middle label') + T('sig2n', 'Middle name (optional)') + T('sig3', 'Right label') + T('sig3n', 'Right name / title (optional)') + C('showIssue', 'Show date of issue') + T('issueDate', 'Date of issue (empty = today in BS)', 'e.g. 2083-08-10') + '</div>' +
-      '<div class="card"><h4>Style</h4><label>Font</label><select data-k="font" style="width:100%;margin-bottom:6px"><option value="serif">Formal (Times)</option><option value="sans">Clean (Arial)</option></select><label>Border and table colour</label><input type="color" data-k="accent" value="' + esc(L.accent) + '" style="width:100%;height:42px"></div>' +
-      '<div class="row" style="gap:8px"></details><div class="row" style="gap:8px"><button class="btn" id="lrs">Reset to default</button><button class="btn primary" id="lsv" style="flex:1">Save layout</button></div>';
-    $('select[data-k="font"]', el).value = L.font;
-    var st = document.createElement('style'); st.textContent = CSS.replace(/@page\{[^}]*\}/, '').replace('body{', '.lpb{') + '#lpv [data-lk]{cursor:pointer;outline:1px dashed rgba(47,143,208,.55);outline-offset:1px}#lpv [data-lk]:active{background:#e3f1fb}'; el.appendChild(st);
-    function paint() { var pv = $('#lpv', el); pv.innerHTML = demo(); pv.classList.add('lpb'); fitSheets(pv); var w = pv.parentNode.clientWidth - 20, nat = pv.scrollWidth || 748, sc = Math.min(1, w / nat); pv.style.transform = 'scale(' + sc + ')'; pv.parentNode.style.height = (pv.scrollHeight * sc + 20) + 'px'; }
-    var NM = { line1: 'Heading line 1', line2: 'Heading line 2', line3: 'Heading line 3', address: 'School address', iemis: 'IEMIS code', lblBy: 'Label: student name', lblDob: 'Label: date of birth', lblSymbol: 'Label: symbol no', lblOf: 'Label: school', lblIemis: 'Label: IEMIS', lblIn: 'Sentence above table', notes: 'Notes (one per line)', sig1: 'Left signature label', sig1n: 'Left name', sig2: 'Middle signature label', sig2n: 'Middle name', sig3: 'Right signature label', sig3n: 'Right name / title', issueDate: 'Date of issue (empty = today)' };
-    var TG = [['logo', 'Logo'], ['motto', 'Motto'], ['watermark', 'Watermark'], ['showEmis', 'EMIS'], ['showDob', 'Birth date'], ['showRoll', 'Roll'], ['showRank', 'Rank'], ['showAttendance', 'Attendance'], ['showDetails', 'Grade details'], ['showIssue', 'Issue date']];
-    function sync(k) { var f = el.querySelector('[data-k="' + k + '"]'); if (f) f.value = L[k] == null ? '' : L[k]; }
-    function panel(k) {
-      var ep = $('#lep', el), multi = k === 'notes';
+    var names = ['Nepali', 'English', 'Mathematics', 'Science & Technology', 'Social Studies', 'Health Physical & Creative Art', 'Hamro Gaurab Hamro Bharatpur'], sn = {}, subs = names.map(function (n, i) { sn['s' + i] = { name: n }; var ch = i === 5 ? 1.5 : i === 6 ? 2 : 2.5; return { subject_id: 's' + i, credit: ch * 2, gp: 3.8, grade: i % 3 === 1 ? 'A' : 'A+', obtained: 82 - i, full: 100, rank: i + 1, parts: { th: { ch: ch, gp: 3.6, grade: 'A' }, in: { ch: ch, gp: 4, grade: 'A+' } } }; });
+    function demo() { return A.sheetHtml({ forceHr: true, lay: L, cls: { id: 'x', level: 8, name: 'Class 8' }, sch: Object.assign({}, sch, { name: sch.name || 'AMAR SECONDARY SCHOOL' }), sn: sn, rule: { rules: RULES }, att: { total: 78, by: { s1: 72 } }, items: [1] }, { name: 'Second Terminal Examination', academic_year: '2083' }, mid, { s: { id: 's1', full_name: 'Sample Student', admission_no: '100047', emis_no: '3500500608008742', dob_bs: '2067-12-15', dob: '2011-03-29', roll_no: '12', father_name: 'Sample Father', mother_name: 'Sample Mother' }, hl: { height: 118, weight: 21, bmi_status: 'Normal', vision: 'Normal', hearing: 'Normal', dental: 'Needs Check-up', hygiene: 'Good' }, rank: 3, sym: '1012', res: { complete: true, gpa: 3.78, subjects: subs } }); }
+    var cols = function () { return mid ? L.colsM : L.colsT; };
+    el.innerHTML = '<p class="muted sm" style="margin:2px 2px 8px"><b>Tap anything on the sheet</b> to change it: text, columns, rows, signatures. Add, move or delete parts. Press <b>Save layout</b> when done.</p>' +
+      '<div style="position:sticky;top:6px;z-index:5"><div class="card" style="overflow:hidden;margin-bottom:6px;box-shadow:0 8px 24px rgba(19,41,75,.25)"><div class="row" style="gap:6px;padding:0 0 6px"><button class="btn sm" id="mt">Terminal exam</button><button class="btn sm" id="mm">Mid-term exam</button></div><div id="lpv" style="transform-origin:top left;width:198mm"></div></div><div class="card" id="lep" style="margin:0 0 8px;max-height:34vh;overflow:auto;box-shadow:0 8px 24px rgba(19,41,75,.18)"></div></div>' +
+      '<div class="card"><h4>Page style</h4><label>School address (empty = use Settings address)</label><input type="text" data-k="address" value="' + esc(L.address) + '" style="width:100%;margin-bottom:6px"><label>IEMIS code</label><input type="text" data-k="iemis" value="' + esc(L.iemis) + '" style="width:100%;margin-bottom:6px"><label>Table text size</label><select data-k="tz" style="width:100%;margin-bottom:6px"><option value="8">Small</option><option value="9">Medium small</option><option value="10">Normal</option><option value="11">Large</option><option value="12">Extra large</option></select><label>Font</label><select data-k="font" style="width:100%;margin-bottom:6px"><option value="serif">Formal (Times)</option><option value="sans">Clean (Arial)</option></select><label>Border and table colour</label><input type="color" data-k="accent" value="' + esc(L.accent) + '" style="width:100%;height:42px"></div>' +
+      '<div class="row" style="gap:8px"><button class="btn" id="lrs">Reset to default</button><button class="btn primary" id="lsv" style="flex:1">Save layout</button></div>';
+    $('select[data-k="font"]', el).value = L.font; $('select[data-k="tz"]', el).value = String(L.tz || 10);
+    var st = document.createElement('style'); st.textContent = CSS.replace(/@page\{[^}]*\}/, '').replace('body{', '.lpb{') + '#lpv [data-lk]{cursor:pointer;outline:1px dashed rgba(47,143,208,.5);outline-offset:1px}#lpv [data-lk]:active{background:#e3f1fb}#lpv .tl:empty{display:block;min-height:10px}#lpv .sl:empty,#lpv .lb:empty{display:inline-block;min-width:14px}#lep .btn,#mt,#mm{width:auto!important;min-width:0!important;min-height:0!important;padding:6px 11px!important;font-size:13px!important;flex:none!important;border-radius:10px!important;box-shadow:none!important}#lep label{font-size:12px;margin:4px 0 2px}#lep input[type=text],#lep textarea,#lep select{padding:7px 10px;font-size:14px;min-height:0}'; el.appendChild(st);
+    function paint() { var pv = $('#lpv', el); pv.innerHTML = demo(); pv.classList.add('lpb'); fitSheets(pv); var w = pv.parentNode.clientWidth - 20, nat = pv.scrollWidth || 748, sc = Math.min(1, w / nat); pv.style.transform = 'scale(' + sc + ')'; pv.parentNode.style.height = (pv.scrollHeight * sc + 56) + 'px'; $('#mt', el).className = 'btn sm' + (mid ? '' : ' primary'); $('#mm', el).className = 'btn sm' + (mid ? ' primary' : ''); }
+    function mv(a, i, d) { var j = i + d; if (j < 0 || j >= a.length) return i; var t = a[i]; a[i] = a[j]; a[j] = t; return j; }
+    function opts(map, cur) { return Object.keys(map).map(function (k) { return '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + esc(map[k]) + '</option>'; }).join(''); }
+    function B(id, lab, cls) { return '<button class="btn sm ' + (cls || '') + '" id="' + id + '" style="width:auto;min-width:0;padding:7px 12px;flex:none">' + lab + '</button>'; }
+    var NM = { notes: 'Notes (one per line)', address: 'School address' };
+    function go(k) { sel = k || ''; panel(); }
+    function panel() {
+      var ep = $('#lep', el), k = sel, p = k.split(':'), h = '', g = function (id) { return ep.querySelector('#' + id); }, ch = function (id, fn) { var n = g(id); if (n) n.onclick = fn; }, done = B('pd', 'Done', 'primary');
+      var head = function (t) { return '<div class="row" style="gap:8px;align-items:center;margin-bottom:6px"><b style="flex:1;font-size:14px">✏️ ' + esc(t) + '</b>' + done + '</div>'; };
       if (!k) {
-        ep.innerHTML = '<div class="muted sm" style="margin-bottom:6px">Tap text on the sheet to change it, or switch parts on/off:</div><div class="row" style="gap:6px;flex-wrap:wrap">' + TG.map(function (g) { return '<button class="btn sm" data-tg="' + g[0] + '" style="' + (L[g[0]] ? 'background:#e3f1fb;border-color:#2f8fd0' : 'opacity:.6') + '">' + (L[g[0]] ? '✓ ' : '') + g[1] + '</button>'; }).join('') + (L.line3 ? '' : '<button class="btn sm" data-add="line3">+ Line 3</button>') + '</div>';
-        ep.querySelectorAll('[data-tg]').forEach(function (b) { b.onclick = function () { var q = b.getAttribute('data-tg'); L[q] = !L[q]; var c = el.querySelector('[data-c="' + q + '"]'); if (c) c.checked = L[q]; paint(); panel(); }; });
-        var ad = ep.querySelector('[data-add]'); if (ad) ad.onclick = function () { L.line3 = 'Sample line'; sync('line3'); paint(); panel('line3'); };
+        var TG = [['logo', 'Logo', function () { return L.logo; }, function (v) { L.logo = v; }], ['motto', 'Motto', function () { return L.motto; }, function (v) { L.motto = v; }], ['watermark', 'Watermark', function () { return L.watermark; }, function (v) { L.watermark = v; }], ['at', 'Attendance', function () { return !L.off.at; }, function (v) { L.off.at = !v; }], ['det', 'Grade details', function () { return L.showDetails; }, function (v) { L.showDetails = v; }]];
+        h = '<div class="muted sm" style="margin-bottom:6px">Tap the sheet to edit a part, or:</div><div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">' + TG.map(function (t, i) { return '<button class="btn sm" data-tg="' + i + '" style="width:auto;min-width:0;padding:7px 12px;flex:none;' + (t[2]() ? 'background:#e3f1fb;border-color:#2f8fd0' : 'opacity:.6') + '">' + (t[2]() ? '✓ ' : '') + t[1] + '</button>'; }).join('') + '</div>' +
+          '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">' + B('ah', '+ Title line') + B('ar', '+ Student row') + B('ac', '+ Table column') + B('as', '+ Signature') + '</div>' +
+          '<div class="muted sm" style="margin-bottom:4px">Sections – order and show / hide</div>' + L.order.map(function (s, i) { return '<div class="row" style="gap:6px;align-items:center;margin:3px 0"><span style="flex:1;opacity:' + (L.off[s] ? .45 : 1) + '">' + esc(SECS[s]) + '</span><button class="btn sm" data-so="' + i + ':-1" style="width:auto;min-width:0;padding:4px 10px;flex:none">▲</button><button class="btn sm" data-so="' + i + ':1" style="width:auto;min-width:0;padding:4px 10px;flex:none">▼</button><button class="btn sm" data-sv="' + s + '" style="width:auto;min-width:0;padding:4px 10px;flex:none">' + (L.off[s] ? 'Show' : 'Hide') + '</button></div>'; }).join('');
+        ep.innerHTML = h;
+        ep.querySelectorAll('[data-tg]').forEach(function (b) { b.onclick = function () { var t = TG[+b.getAttribute('data-tg')]; t[3](!t[2]()); paint(); panel(); }; });
+        ep.querySelectorAll('[data-so]').forEach(function (b) { b.onclick = function () { var q = b.getAttribute('data-so').split(':'); mv(L.order, +q[0], +q[1]); paint(); panel(); }; });
+        ep.querySelectorAll('[data-sv]').forEach(function (b) { b.onclick = function () { var s = b.getAttribute('data-sv'); L.off[s] = !L.off[s]; paint(); panel(); }; });
+        ch('ah', function () { L.heads.push({ t: 'NEW LINE', s: 12.5 }); paint(); go('hd:' + (L.heads.length - 1)); });
+        ch('ar', function () { L.rows.push([{ k: 'blank', lb: 'LABEL' }]); paint(); go('fl:' + (L.rows.length - 1) + ':0'); });
+        ch('ac', function () { cols().push({ k: 'rm', h: 'NEW' }); paint(); go('col:' + (cols().length - 1)); });
+        ch('as', function () { L.sigs.push({ lab: 'Signature', nm: '', date: false }); paint(); go('sg:' + (L.sigs.length - 1)); });
         return;
       }
-      ep.innerHTML = '<div class="row" style="gap:8px;align-items:center;margin-bottom:4px"><b style="flex:1;font-size:14px">✏️ ' + esc(NM[k] || k) + '</b><button class="btn primary sm" id="lpd" style="width:auto;min-width:0;padding:8px 16px;flex:none">Done</button></div>' + (multi ? '<textarea id="lpi" rows="4" style="width:100%"></textarea>' : '<input type="text" id="lpi" style="width:100%">');
-      var inp = $('#lpi', ep); inp.value = L[k] == null ? '' : L[k];
-      inp.oninput = function () { L[k] = inp.value; sync(k); paint(); };
-      $('#lpd', ep).onclick = function () { panel(); };
-      inp.focus();
+      var bind = function (id, fn) { var n = g(id); if (n) { n.oninput = function () { fn(n.value); paint(); }; n.onchange = n.oninput; } };
+      if (p[0] === 'col') {
+        var i = +p[1], c = cols()[i]; if (!c) return go('');
+        ep.innerHTML = head('Column ' + (i + 1)) + '<label>Heading (new line = line break)</label><textarea id="x1" rows="2" style="width:100%"></textarea><label>Shows</label><select id="x2" style="width:100%;margin-bottom:6px">' + opts(COLS, c.k) + '</select><div class="row" style="gap:6px;flex-wrap:wrap">' + B('l', '◀ Left') + B('r', 'Right ▶') + B('d', '🗑 Delete', 'danger') + '</div><label style="margin-top:6px">Add a column after this one</label><select id="x3" style="width:100%"><option value="">Choose…</option>' + opts(COLS, '') + '</select>';
+        g('x1').value = c.h; bind('x1', function (v) { c.h = v; }); bind('x2', function (v) { c.k = v; });
+        ch('l', function () { sel = 'col:' + mv(cols(), i, -1); paint(); panel(); }); ch('r', function () { sel = 'col:' + mv(cols(), i, 1); paint(); panel(); });
+        ch('d', function () { if (cols().length < 2) return toast('Keep at least one column', true); cols().splice(i, 1); paint(); go(''); });
+        g('x3').onchange = function () { if (!g('x3').value) return; cols().splice(i + 1, 0, { k: g('x3').value, h: COLS[g('x3').value].toUpperCase() }); paint(); go('col:' + (i + 1)); };
+      } else if (p[0] === 'fl') {
+        var ri = +p[1], ci = +p[2], row = L.rows[ri], c2 = row && row[ci]; if (!c2) return go('');
+        ep.innerHTML = head('Student detail') + '<label>Label</label><input type="text" id="x1" style="width:100%;margin-bottom:6px"><div class="row" style="gap:6px"><div style="flex:1"><label>Shows</label><select id="x2" style="width:100%">' + opts(FIELDS, c2.k) + '</select></div><div style="flex:1"><label>Width</label><select id="x3" style="width:100%"><option value="0.55">Narrow</option><option value="1">Normal</option><option value="1.6">Wide</option></select></div></div>' +
+          (c2.k === 'name' ? '<label class="row" style="gap:8px;margin:6px 0"><input type="checkbox" id="e1"' + (c2.emis ? ' checked' : '') + '> EMIS no after name</label><label class="row" style="gap:8px"><input type="checkbox" id="e2"' + (c2.roll ? ' checked' : '') + '> Roll no after name</label><label class="row" style="gap:8px;margin-bottom:6px"><input type="checkbox" id="e3"' + (c2.rank ? ' checked' : '') + '> Rank after name</label>' : '') +
+          '<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">' + B('l', '◀') + B('r', '▶') + B('u', '▲ Row') + B('dn', 'Row ▼') + B('d', '🗑 Delete', 'danger') + '</div><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">' + B('ac', '+ Field in this row') + B('ar', '+ New row below') + '</div>';
+        g('x1').value = c2.lb || ''; g('x3').value = String(c2.w || 1); bind('x1', function (v) { c2.lb = v; });
+        g('x2').onchange = function () { c2.k = g('x2').value; paint(); panel(); };
+        g('x3').onchange = function () { c2.w = +g('x3').value; paint(); };
+        [['e1', 'emis'], ['e2', 'roll'], ['e3', 'rank']].forEach(function (q) { var n = g(q[0]); if (n) n.onchange = function () { c2[q[1]] = n.checked; paint(); }; });
+        ch('l', function () { sel = 'fl:' + ri + ':' + mv(row, ci, -1); paint(); panel(); }); ch('r', function () { sel = 'fl:' + ri + ':' + mv(row, ci, 1); paint(); panel(); });
+        ch('u', function () { sel = 'fl:' + mv(L.rows, ri, -1) + ':' + ci; paint(); panel(); }); ch('dn', function () { sel = 'fl:' + mv(L.rows, ri, 1) + ':' + ci; paint(); panel(); });
+        ch('d', function () { row.splice(ci, 1); if (!row.length) L.rows.splice(ri, 1); paint(); go(''); });
+        ch('ac', function () { row.push({ k: 'blank', lb: 'LABEL', w: 0.55 }); paint(); go('fl:' + ri + ':' + (row.length - 1)); });
+        ch('ar', function () { L.rows.splice(ri + 1, 0, [{ k: 'blank', lb: 'LABEL' }]); paint(); go('fl:' + (ri + 1) + ':0'); });
+      } else if (p[0] === 'hd') {
+        var hi = +p[1], hh = L.heads[hi]; if (!hh) return go('');
+        ep.innerHTML = head('Title line') + '<textarea id="x1" rows="2" style="width:100%"></textarea><div class="muted sm">{exam} {year} {class} {school} are filled in automatically</div><label>Size</label><select id="x2" style="width:100%;margin-bottom:6px">' + [9, 10, 11, 12, 12.5, 13, 14, 16, 18, 20, 24].map(function (n) { return '<option value="' + n + '">' + n + '</option>'; }).join('') + '</select><div class="row" style="gap:6px;flex-wrap:wrap">' + B('u', '▲ Up') + B('dn', 'Down ▼') + B('d', '🗑 Delete', 'danger') + B('a', '+ Line below') + '</div>';
+        g('x1').value = hh.t; g('x2').value = String(hh.s || 12.5); bind('x1', function (v) { hh.t = v; }); g('x2').onchange = function () { hh.s = +g('x2').value; paint(); };
+        ch('u', function () { sel = 'hd:' + mv(L.heads, hi, -1); paint(); panel(); }); ch('dn', function () { sel = 'hd:' + mv(L.heads, hi, 1); paint(); panel(); });
+        ch('d', function () { L.heads.splice(hi, 1); paint(); go(''); }); ch('a', function () { L.heads.splice(hi + 1, 0, { t: 'NEW LINE', s: 12.5 }); paint(); go('hd:' + (hi + 1)); });
+      } else if (p[0] === 'sg') {
+        var si = +p[1], sg = L.sigs[si]; if (!sg) return go('');
+        ep.innerHTML = head('Signature') + '<label>Label</label><input type="text" id="x1" style="width:100%;margin-bottom:6px"><label>Name / title above the line (optional)</label><input type="text" id="x2" style="width:100%;margin-bottom:6px"><label class="row" style="gap:8px;margin:4px 0"><input type="checkbox" id="x3"' + (sg.date ? ' checked' : '') + '> Show date of issue here</label>' + (sg.date ? '<label>Date of issue (empty = today in BS)</label><input type="text" id="x4" placeholder="e.g. 2083-08-10" style="width:100%;margin-bottom:6px">' : '') + '<div class="row" style="gap:6px;flex-wrap:wrap">' + B('l', '◀ Left') + B('r', 'Right ▶') + B('d', '🗑 Delete', 'danger') + B('a', '+ Add after') + '</div>';
+        g('x1').value = sg.lab || ''; g('x2').value = sg.nm || ''; if (g('x4')) g('x4').value = L.issueDate || '';
+        bind('x1', function (v) { sg.lab = v; }); bind('x2', function (v) { sg.nm = v; }); bind('x4', function (v) { L.issueDate = v; });
+        g('x3').onchange = function () { sg.date = g('x3').checked; paint(); panel(); };
+        ch('l', function () { sel = 'sg:' + mv(L.sigs, si, -1); paint(); panel(); }); ch('r', function () { sel = 'sg:' + mv(L.sigs, si, 1); paint(); panel(); });
+        ch('d', function () { L.sigs.splice(si, 1); paint(); go(''); }); ch('a', function () { L.sigs.splice(si + 1, 0, { lab: 'Signature', nm: '', date: false }); paint(); go('sg:' + (si + 1)); });
+      } else if (k === 'notes' || k === 'address') {
+        ep.innerHTML = head(NM[k]) + (k === 'notes' ? '<textarea id="x1" rows="4" style="width:100%"></textarea>' : '<input type="text" id="x1" style="width:100%">');
+        g('x1').value = L[k] || ''; bind('x1', function (v) { L[k] = v; var f = el.querySelector('[data-k="' + k + '"]'); if (f) f.value = v; });
+      } else if (k === 'logo' || k === 'motto' || k === 'det' || k === 'at' || k === 'hr') {
+        var lab = { logo: 'School logo', motto: 'Motto', det: 'Grade details table', at: 'Attendance box', hr: 'Health report table' }[k], on = function () { return k === 'logo' ? L.logo : k === 'motto' ? L.motto : k === 'det' ? L.showDetails : k === 'hr' ? !L.off.hr : !L.off.at; }, setv = function (v) { if (k === 'logo') L.logo = v; else if (k === 'motto') L.motto = v; else if (k === 'det') L.showDetails = v; else if (k === 'hr') L.off.hr = !v; else L.off.at = !v; };
+        ep.innerHTML = head(lab) + '<div class="row" style="gap:6px;flex-wrap:wrap">' + B('hide', 'Hide this') + (k === 'logo' ? B('wm', L.watermark ? 'Watermark off' : 'Watermark on') : '') + '</div><div class="muted sm" style="margin-top:6px">' + (k === 'motto' ? 'Change the motto text in Settings → School.' : 'You can turn it back on from the main panel.') + '</div>';
+        ch('hide', function () { setv(false); paint(); go(''); }); ch('wm', function () { L.watermark = !L.watermark; paint(); panel(); });
+      } else return go('');
+      ch('pd', function () { go(''); }); var d0 = g('pd'); if (d0) d0.onclick = function () { go(''); };
+      var f0 = ep.querySelector('input[type=text],textarea'); if (f0 && p[0] !== 'col') try { f0.focus(); } catch (e) {}
     }
-    $('#lpv', el).addEventListener('click', function (e) { var t = e.target.closest ? e.target.closest('[data-lk]') : null; if (t) { e.preventDefault(); panel(t.getAttribute('data-lk')); } else panel(); });
-    panel();
-    el.querySelectorAll('[data-k]').forEach(function (i) { var ev = function () { if (i.getAttribute('data-k')) { L[i.getAttribute('data-k')] = i.value; paint(); } }; i.addEventListener('input', ev); i.addEventListener('change', ev); });
-    el.querySelectorAll('[data-c]').forEach(function (i) { i.onchange = function () { L[i.getAttribute('data-c')] = i.checked; paint(); }; });
-    $('#lrs', el).onclick = function () { if (!confirm('Go back to the default layout?')) return; L = layOf({}); A.V('sheetLayout')(el); };
+    $('#lpv', el).addEventListener('click', function (e) { var t = e.target.closest ? e.target.closest('[data-lk]') : null; if (t) { e.preventDefault(); go(t.getAttribute('data-lk')); } else go(''); });
+    $('#mt', el).onclick = function () { mid = false; paint(); go(sel.indexOf('col:') === 0 ? '' : sel); }; $('#mm', el).onclick = function () { mid = true; paint(); go(sel.indexOf('col:') === 0 ? '' : sel); };
+    el.querySelectorAll('[data-k]').forEach(function (i) { var ev = function () { var key = i.getAttribute('data-k'); L[key] = key === 'tz' ? +i.value : i.value; paint(); }; i.addEventListener('input', ev); i.addEventListener('change', ev); });
+    $('#lrs', el).onclick = function () { if (!confirm('Go back to the default layout?')) return; L = layOf({}); sel = ''; A.V('sheetLayout')(el); };
     $('#lsv', el).onclick = async function () { try { var r = await db.from('schools').update({ sheet_layout: L }).eq('id', sch.id); if (r.error) { if (/sheet_layout/i.test(r.error.message || '')) throw { message: 'Run SQL step 19 in Supabase first.' }; throw r.error; } A.dropSchool(); toast('✓ Layout saved'); } catch (e) { toast(A.errText(e), true); } };
-    paint(); setTimeout(paint, 300);
+    panel(); paint(); setTimeout(paint, 300);
   };
   A.sheetHtml = sheetHtml; A.SHEET_CSS = CSS; A.fitSheets = fitSheets; A.printSheets = printSheets; A.layOf = layOf; A.LAYDEF = LAYDEF; A.loadResults = load;
+
+
+  /* Health report: height, weight, BMI status, vision, hearing, dental health, hygiene (one tab per item) */
+  var HF = [['height', 'Height', 'num', 'cm'], ['weight', 'Weight', 'num', 'kg'], ['bmi_status', 'BMI Status', 'sel', ['Normal', 'Underweight', 'Overweight']], ['vision', 'Vision', 'sel', ['Normal', 'Needs Check-up']], ['hearing', 'Hearing', 'sel', ['Normal', 'Needs Check-up']], ['dental', 'Dental Health', 'sel', ['Normal', 'Needs Check-up']], ['hygiene', 'Hygiene', 'sel', ['Good', 'Need Care']]];
+  V.healthReport = async function (el) {
+    A.skeleton(el);
+    var lk = await A.lookups(true), me = A.state.profile || {}, can = me.role === 'admin' || (/jamuna/i.test(me.full_name || '') && /kandel/i.test(me.full_name || ''));
+    var classes = lk.classes.slice().sort(function (a, b) { return (a.level || 0) - (b.level || 0) || String(a.name).localeCompare(String(b.name)); }), fi = 0;
+    el.innerHTML = '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px" id="hft">' + HF.map(function (f, i) { return '<button class="btn sm" data-f="' + i + '" style="width:auto;min-width:0;padding:7px 12px;flex:none">' + f[1] + '</button>'; }).join('') + '</div>' +
+      '<select id="hc" class="search">' + classes.map(function (c) { return '<option value="' + c.id + '">' + esc(A.nm(c)) + '</option>'; }).join('') + '</select><div id="hb"></div>';
+    var rows = [], cur = {};
+    async function draw() {
+      var f = HF[fi], cid = $('#hc', el).value, hb = $('#hb', el);
+      el.querySelectorAll('#hft [data-f]').forEach(function (b) { b.className = 'btn sm' + (+b.getAttribute('data-f') === fi ? ' primary' : ''); });
+      hb.innerHTML = '<div class="empty">Loading…</div>';
+      try {
+        rows = must(await db.from('students').select('id,full_name,roll_no').eq('class_id', cid).eq('status', 'active').order('roll_no').order('full_name'));
+        cur = {}; if (rows.length) must(await db.from('student_health').select('*').in('student_id', rows.map(function (s) { return s.id; }))).forEach(function (r) { cur[r.student_id] = r; });
+      } catch (e) { hb.innerHTML = '<p class="err">' + esc(/student_health/i.test((e && e.message) || '') ? 'Run SQL step 26 in Supabase first.' : A.errText(e)) + '</p>'; return; }
+      if (!rows.length) { hb.innerHTML = '<div class="empty">No students in this class.</div>'; return; }
+      hb.innerHTML = '<div class="note" style="margin:8px 0">' + esc(f[1]) + (f[2] === 'num' ? ' (' + f[3] + ')' : '') + (can ? '' : ' – view only') + '</div>' +
+        (can && f[2] === 'sel' ? '<button class="btn sm" id="hall" style="width:auto;min-width:0;margin-bottom:8px">Set all to “' + esc(f[3][0]) + '”</button>' : '') +
+        rows.map(function (s) { var v = (cur[s.id] || {})[f[0]]; v = v == null ? '' : v;
+          var ctl = f[2] === 'num' ? '<input class="hv" data-id="' + s.id + '" type="number" inputmode="decimal" step="0.1" min="0" value="' + esc(v) + '" placeholder="' + f[3] + '" style="width:110px;text-align:center;font-weight:700"' + (can ? '' : ' disabled') + '>' :
+            '<select class="hv" data-id="' + s.id + '" style="width:150px"' + (can ? '' : ' disabled') + '><option value="">—</option>' + f[3].map(function (o) { return '<option' + (o === v ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select>';
+          return '<div class="card row between" style="gap:8px;padding:8px 12px"><div style="flex:1;min-width:0"><b>' + esc(s.full_name) + '</b><div class="muted sm">Roll ' + esc(s.roll_no || '-') + '</div></div>' + ctl + '</div>'; }).join('') +
+        (can ? '<button class="btn primary" id="hsv" style="margin-top:12px;width:100%">Save ' + esc(f[1]) + '</button>' : '');
+      if ($('#hall', hb)) $('#hall', hb).onclick = function () { hb.querySelectorAll('select.hv').forEach(function (x) { x.value = f[3][0]; }); toast('Press Save to keep'); };
+      if ($('#hsv', hb)) $('#hsv', hb).onclick = async function () {
+        var out = []; hb.querySelectorAll('.hv').forEach(function (x) { var id = x.getAttribute('data-id'), v = x.value.trim(), old = (cur[id] || {})[f[0]]; old = old == null ? '' : String(old); if (v === old) return; var r = { student_id: id, updated_at: new Date().toISOString() }; r[f[0]] = v === '' ? null : (f[2] === 'num' ? +v : v); out.push(r); });
+        if (!out.length) return toast('Nothing changed');
+        try { must(await db.from('student_health').upsert(out, { onConflict: 'student_id' })); toast('✓ Saved ' + out.length + ' students'); draw(); } catch (e) { toast(/student_health/i.test((e && e.message) || '') ? 'Run SQL step 26 in Supabase first.' : A.errText(e), true); }
+      };
+    }
+    el.querySelectorAll('#hft [data-f]').forEach(function (b) { b.onclick = function () { fi = +b.getAttribute('data-f'); draw(); }; });
+    $('#hc', el).onchange = draw; draw();
+  };
 
   /* Symbol numbers: generate for every student of an exam, then edit any of them */
   V.symbolNos = async function (el) {
