@@ -36,7 +36,7 @@
   async function refreshOpt() {
     var r = must(await db.from('class_subjects').select('class_id,subject_id,is_compulsory,opt_slot')); window.AMAR_OPT = {};
     r.forEach(function (x) { if (!x.is_compulsory) window.AMAR_OPT[x.class_id + '|' + x.subject_id] = x.opt_slot || 1; });
-    window.AMAR_NOCR = {}; try { (await A.lookups()).classes.forEach(function (c) { if (window.AMAR_EARLY && window.AMAR_EARLY[c.level]) window.AMAR_NOCR[c.id] = 1; }); } catch (e) {}
+    window.AMAR_NOCR = {}; try { (await A.lookups()).classes.forEach(function (c) { if (window.AMAR_EARLY_ID && window.AMAR_EARLY_ID[c.id]) window.AMAR_NOCR[c.id] = 1; }); } catch (e) {}
   }
   window.AMAR_NOCR = window.AMAR_NOCR || {};
   /* the optional-subject map is only refreshed for the screens that calculate results (not for every screen) */
