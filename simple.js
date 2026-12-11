@@ -31,7 +31,7 @@
   /* ECD / PPC / Nursery / KG / PG classes have no credit hours (GPA = average of grade points). Their class levels are remembered here. */
   var EARLY_RE = /(^|[^a-z])(ecd|ppc|pp\s*-?\s*\d?|nursery|l\.?kg|u\.?kg|kg|pg|play\s*group|playgroup|prep|pre[-\s]?primary|montessori)([^a-z]|$)/i;
   window.AMAR_EARLY = window.AMAR_EARLY || {};
-  var oLk = A.lookups; A.lookups = async function () { var r = await oLk.apply(this, arguments); try { r.classes.forEach(function (c) { if (EARLY_RE.test(c.name || '') || +c.level <= 0) window.AMAR_EARLY[c.level] = 1; }); } catch (e) {} return r; };
+  var oLk = A.lookups; A.lookups = async function () { var r = await oLk.apply(this, arguments); try { window.AMAR_EARLY_ID = window.AMAR_EARLY_ID || {}; var isE = function (c) { return EARLY_RE.test(c.name || '') || +c.level <= 0; }; r.classes.forEach(function (c) { if (isE(c)) window.AMAR_EARLY_ID[c.id] = 1; }); r.classes.forEach(function (c) { if (isE(c) && !r.classes.some(function (o) { return o.level === c.level && !isE(o); })) window.AMAR_EARLY[c.level] = 1; }); } catch (e) {} return r; };
   function dflt(l, n) { var b = l >= 4 && l <= 10; return { th: b ? 75 : 100, inn: b ? 25 : 0, ch: window.AMAR_EARLY[l] ? 0 : (b ? (CORE5B.indexOf(n) >= 0 ? 5 : 4) : 4) }; }
   async function syncExam(cid, sid, th, inn, ch) {   // push new marks / credit hours to this class+subject in every unpublished exam
     var ex = must(await db.from('exams').select('id,name,exam_type,status')).filter(function (e) { return e.status !== 'published'; });
