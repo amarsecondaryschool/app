@@ -174,7 +174,7 @@
     }).join('') + '</div>';
     var hcls = D.forceHr || /play|nursery|kinder|\bkg\b|\bpg\b/i.test(D.cls.name || '') || (D.cls.level != null && +D.cls.level <= 5 && D.cls.level !== '');
     var hl = it.hl || {}, hv = function (v, u) { return v == null || v === '' ? '&nbsp;' : esc(String(v)) + (u || ''); };
-    var hrH = hcls ? '<table class="hr" data-lk="hr"><tr><th colspan="7">HEALTH REPORT</th></tr><tr><th>Height</th><th>Weight</th><th>MUAC</th><th>Vision</th><th>Hearing</th><th>Oral Health</th><th>Hygiene</th></tr><tr><td>' + hv(hl.height, ' cm') + '</td><td>' + hv(hl.weight, ' kg') + '</td><td>' + hv(hl.bmi_status) + '</td><td>' + hv(hl.vision) + '</td><td>' + hv(hl.hearing) + '</td><td>' + hv(hl.dental) + '</td><td>' + hv(hl.hygiene) + '</td></tr></table>' : '';
+    var hrH = hcls ? '<table class="hr" data-lk="hr"><tr><th colspan="7">HEALTH REPORT</th></tr><tr><th>Height</th><th>Weight</th><th>' + (muacCls(D.cls) ? 'MUAC' : 'BMI') + '</th><th>Vision</th><th>Hearing</th><th>Oral Health</th><th>Hygiene</th></tr><tr><td>' + hv(hl.height, ' cm') + '</td><td>' + hv(hl.weight, ' kg') + '</td><td>' + hv(hl.bmi_status) + '</td><td>' + hv(hl.vision) + '</td><td>' + hv(hl.hearing) + '</td><td>' + hv(hl.dental) + '</td><td>' + hv(hl.hygiene) + '</td></tr></table>' : '';
     var S = {
       hr: hrH,
       hd: '<div class="hd">' + (L.logo ? '<img class="lg" data-lk="logo" src="' + logo + '">' : '<span class="lg" data-lk="logo"></span>') + '<div class="hc">' + (L.motto ? '<i data-lk="motto">' + esc(D.sch.motto || '“Education is the part of life”') + '</i>' : '') + '<h1>' + esc(D.sch.name) + '</h1><small data-lk="address">' + esc(L.address || D.sch.address || '') + '</small></div><span class="lg"></span></div>',
@@ -359,6 +359,8 @@
 
   /* Health report: height, weight, BMI status, vision, hearing, dental health, hygiene (one tab per item) */
   var HF = [['height', 'Height', 'num', 'cm'], ['weight', 'Weight', 'num', 'kg'], ['bmi_status', 'MUAC', 'sel', ['RED', 'YELLOW', 'GREEN']], ['vision', 'Vision', 'sel', ['Normal', 'Needs Check-up']], ['hearing', 'Hearing', 'sel', ['Normal', 'Needs Check-up']], ['dental', 'Oral Health', 'sel', ['Normal', 'Needs Check-up']], ['hygiene', 'Hygiene', 'sel', ['Good', 'Need Care']]];
+  function muacCls(c) { var n = (c && c.name) || ''; return !/kinder|\bkg\b/i.test(n) && /play\s*-?\s*group|playgroup|\bpg\b|nursery/i.test(n); }
+  function hfOf(i, c) { var f = HF[i].slice(); if (f[0] === 'bmi_status') { if (muacCls(c)) { f[1] = 'MUAC'; f[3] = ['RED', 'YELLOW', 'GREEN']; } else { f[1] = 'BMI'; f[3] = ['Normal', 'Overweight', 'Underweight']; } } return f; }
   V.healthReport = async function (el) {
     A.skeleton(el);
     var me = A.state.profile || {}, can = String(me.login_id || '').toUpperCase() === 'TCH030', cl0 = [];
@@ -369,9 +371,9 @@
       '<select id="hc" class="search">' + classes.map(function (c) { return '<option value="' + c.id + '">' + esc(A.nm(c)) + '</option>'; }).join('') + '</select><div id="hb"></div>';
     var rows = [], cur = {};
     async function draw() {
-      var f = HF[fi], cid = $('#hc', el).value, hb = $('#hb', el);
+      var cid = $('#hc', el).value, hb = $('#hb', el), ccl = classes.filter(function (c) { return c.id === cid; })[0], f = hfOf(fi, ccl);
       if (!cid) { hb.innerHTML = '<div class="empty">Choose a class.</div>'; return; }
-      el.querySelectorAll('#hft [data-f]').forEach(function (b) { b.className = 'btn sm' + (+b.getAttribute('data-f') === fi ? ' primary' : ''); });
+      el.querySelectorAll('#hft [data-f]').forEach(function (b) { var q = +b.getAttribute('data-f'); b.className = 'btn sm' + (q === fi ? ' primary' : ''); b.textContent = hfOf(q, ccl)[1]; });
       hb.innerHTML = '<div class="empty">Loading…</div>';
       try {
         rows = must(await db.from('students').select('id,full_name,roll_no').eq('class_id', cid).eq('status', 'active').order('roll_no').order('full_name'));
