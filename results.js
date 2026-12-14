@@ -361,13 +361,16 @@
   var HF = [['height', 'Height', 'num', 'cm'], ['weight', 'Weight', 'num', 'kg'], ['bmi_status', 'MUAC', 'sel', ['RED', 'YELLOW', 'GREEN']], ['vision', 'Vision', 'sel', ['Normal', 'Needs Check-up']], ['hearing', 'Hearing', 'sel', ['Normal', 'Needs Check-up']], ['dental', 'Oral Health', 'sel', ['Normal', 'Needs Check-up']], ['hygiene', 'Hygiene', 'sel', ['Good', 'Need Care']]];
   V.healthReport = async function (el) {
     A.skeleton(el);
-    var lk = await A.lookups(true), me = A.state.profile || {}, can = String(me.login_id || '').toUpperCase() === 'TCH030';
-    var classes = lk.classes.slice().sort(function (a, b) { return (a.level || 0) - (b.level || 0) || String(a.name).localeCompare(String(b.name)); }), fi = 0;
+    var me = A.state.profile || {}, can = String(me.login_id || '').toUpperCase() === 'TCH030', cl0 = [];
+    try { cl0 = must(await db.from('classes').select('*')); } catch (e) { try { cl0 = (await A.lookups(true)).classes || []; } catch (e2) {} }
+    if (!cl0.length) { el.innerHTML = '<div class="empty">No classes found.</div>'; return; }
+    var classes = cl0.slice().sort(function (a, b) { return (a.level || 0) - (b.level || 0) || String(a.name).localeCompare(String(b.name)); }), fi = 0;
     el.innerHTML = '<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px" id="hft">' + HF.map(function (f, i) { return '<button class="btn sm" data-f="' + i + '" style="width:auto;min-width:0;padding:7px 12px;flex:none">' + f[1] + '</button>'; }).join('') + '</div>' +
       '<select id="hc" class="search">' + classes.map(function (c) { return '<option value="' + c.id + '">' + esc(A.nm(c)) + '</option>'; }).join('') + '</select><div id="hb"></div>';
     var rows = [], cur = {};
     async function draw() {
       var f = HF[fi], cid = $('#hc', el).value, hb = $('#hb', el);
+      if (!cid) { hb.innerHTML = '<div class="empty">Choose a class.</div>'; return; }
       el.querySelectorAll('#hft [data-f]').forEach(function (b) { b.className = 'btn sm' + (+b.getAttribute('data-f') === fi ? ' primary' : ''); });
       hb.innerHTML = '<div class="empty">Loading…</div>';
       try {
